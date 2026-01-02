@@ -1,0 +1,136 @@
+-- OXYLUS_PROTOCOL // ROBLOX FE Anti-Fly / Ground Lock
+-- Credits: Diki (OxyFree)
+
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+
+-- Variabel sistem
+local GroundLockActive = true
+local OriginalGravity = Workspace.Gravity
+local GroundLockConnection = nil
+
+-- FUNGSI: Ground Lock (Anti-Fly)
+local function ToggleGroundLock()
+    GroundLockActive = not GroundLockActive
+
+    if GroundLockActive then
+        -- AKTIF: Kunci karakter ke tanah
+        local character = LocalPlayer.Character
+        if not character or not character:FindFirstChild("HumanoidRootPart") then return end
+
+        local rootPart = character.HumanoidRootPart
+        local humanoid = character:FindFirstChildOfClass("Humanoid")
+
+        -- 1. Set gravity tinggi untuk pull-down cepat
+        Workspace.Gravity = 196.2 * 2 -- Gravity default 196.2, digandakan
+
+        -- 2. Loop utama ground lock
+        if GroundLockConnection then
+            GroundLockConnection:Disconnect()
+        end
+
+        GroundLockConnection = RunService.Heartbeat:Connect(function()
+            if not character or not character.Parent then
+                GroundLockConnection:Disconnect()
+                return
+            end
+
+            if not rootPart or not humanoid then
+                rootPart = character:FindFirstChild("HumanoidRootPart")
+                humanoid = character:FindFirstChildOfClass("Humanoid")
+                return
+            end
+
+            -- Cek jika karakter sedang di udara (Y velocity positif besar)
+            local velocity = rootPart.Velocity
+            if velocity.Y > 5 then -- Threshold: jika naik terlalu cepat
+                -- Terapkan force negatif ke Y
+                local antiLift = Instance.new("BodyVelocity")
+                antiLift.MaxForce = Vector3.new(0, 9e9, 0)
+                antiLift.Velocity = Vector3.new(velocity.X, -50, velocity.Z) -- Tarik ke bawah
+                antiLift.Parent = rootPart
+                game.Debris:AddItem(antiLift, 0.1)
+            end
+
+            -- Cek altitude dari terrain/baseplate
+            local rayOrigin = rootPart.Position
+            local rayDirection = Vector3.new(0, -50, 0)
+            local raycastParams = RaycastParams.new()
+            raycastParams.FilterDescendantsInstances = {character, Workspace.CurrentCamera}
+            raycastParams.FilterType = Enum.RaycastFilterType.Blacklist
+            local raycastResult = Workspace:Raycast(rayOrigin, rayDirection, raycastParams)
+
+            if raycastResult then
+                local distanceToGround = (rootPart.Position - raycastResult.Position).Magnitude
+                if distanceToGround > 5 then -- Jika terlalu tinggi dari tanah
+                    -- Teleport ke ground position
+                    rootPart.CFrame = CFrame.new(raycastResult.Position + Vector3.new(0, 3, 0))
+                end
+            end
+
+            -- Nonaktifkan semua BodyVelocity/BodyThrust yang menyebabkan lift
+            for _, obj in ipairs(rootPart:GetChildren()) do
+                if obj:IsA("BodyVelocity") or obj:IsA("BodyThrust") then
+                    if obj.Velocity.Y > 0 or obj.Force.Y > 0 then -- Hanya yang memberikan lift
+                        obj:Destroy()
+                    end
+                end
+            end
+        end)
+
+        print("[GROUND LOCK] AKTIF - Karakter tidak bisa terbang")
+        
+    else
+        -- NONAKTIF: Kembalikan ke normal
+        if GroundLockConnection then
+            GroundLockConnection:Disconnect()
+            GroundLockConnection = nil
+        end
+        Workspace.Gravity = OriginalGravity
+        print("[GROUND LOCK] NONAKTIF")
+    end
+end
+
+-- Inisialisasi
+local function Initialize()
+    -- Simpan gravity asli
+    OriginalGravity = Workspace.Gravity
+    
+    -- Auto-reconnect saat karakter respawn
+    LocalPlayer.CharacterAdded:Connect(function(character)
+        wait(1) -- Tunggu karakter load
+        if GroundLockActive then
+            ToggleGroundLock() -- Matikan dulu
+            ToggleGroundLock() -- Aktifkan kembali dengan karakter baru
+        end
+    end)
+    
+    -- Aktifkan Ground Lock secara default
+    ToggleGroundLock()
+    
+    print("===== ANTI-FLY SYSTEM LOADED =====")
+    print("Fitur: Ground Lock (Tombol 'G' untuk toggle)")
+    print("Status: AKTIF - Karakter terkunci ke tanah")
+    print("===================================")
+end
+
+-- Bind key ke InputService (optional)
+local UserInputService = game:GetService("UserInputService")
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if not gameProcessed then
+        if input.KeyCode == Enum.KeyCode.G then
+            ToggleGroundLock()
+        end
+    end
+end)
+
+-- Ekspos fungsi ke global
+_G.ToggleGroundLock = ToggleGroundLock
+_G.GroundLockStatus = function()
+    return GroundLockActive and "AKTIF" or "NONAKTIF"
+end
+
+-- Jalankan inisialisasi
+Initialize()
