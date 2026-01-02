@@ -1,0 +1,158 @@
+-- OXYLUS_PROTOCOL // ROBLOX FE Universal Script
+-- Inject dengan executor yang mendukung FE bypass.
+-- Credits: Diki (OxyFree)
+
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+local Mouse = LocalPlayer:GetMouse()
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+
+-- Konfigurasi
+local SelectedPlayer = nil
+local Flying = false
+local FlySpeed = 50
+local Spectating = false
+local FlickMagnitude = 500
+
+-- Core Variables
+local Camera = Workspace.CurrentCamera
+local BodyVelocity = Instance.new("BodyVelocity")
+BodyVelocity.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+BodyVelocity.Velocity = Vector3.new(0,0,0)
+BodyVelocity.Parent = LocalPlayer.Character.HumanoidRootPart
+
+-- FUNGSI UTAMA
+local function Notify(msg)
+    print("[OXYLUS] " .. msg)
+    -- Optional: Buat UI notifikasi jika executor mendukung
+end
+
+-- 1. FLY SYSTEM
+local function ToggleFly()
+    Flying = not Flying
+    if Flying then
+        Notify("Fly: ON (Gunakan W/A/S/D/Q/E, Shift untuk percepat, Ctrl untuk perlambat)")
+        local BV = BodyVelocity
+        local function Fly()
+            if not Flying or not LocalPlayer.Character or not LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then return end
+            local T = LocalPlayer.Character.HumanoidRootPart
+            local CF = Camera.CFrame
+            local direction = Vector3.new()
+
+            if UserInputService:IsKeyDown(Enum.KeyCode.W) then direction = direction + CF.LookVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.S) then direction = direction - CF.LookVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.A) then direction = direction - CF.RightVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.D) then direction = direction + CF.RightVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.E) then direction = direction + Vector3.new(0,1,0) end
+            if UserInputService:IsKeyDown(Enum.KeyCode.Q) then direction = direction + Vector3.new(0,-1,0) end
+
+            if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+                FlySpeed = math.min(FlySpeed + 5, 200)
+            elseif UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
+                FlySpeed = math.max(FlySpeed - 5, 10)
+            end
+
+            if direction.Magnitude > 0 then
+                direction = direction.Unit * FlySpeed
+            end
+            BV.Velocity = direction
+        end
+        -- Fly Loop
+        RunService.RenderStepped:Connect(Fly)
+    else
+        Notify("Fly: OFF")
+        BodyVelocity.Velocity = Vector3.new(0,0,0)
+    end
+end
+
+-- 2. TROLL SYSTEM (Contoh: Remove Tool, Fake Chat, BodySwap)
+local function TrollPlayer(player)
+    if not player or not player.Character then return end
+    -- Contoh 1: Hapus semua tools di backpack dan karakter
+    for _, item in ipairs(player.Backpack:GetChildren()) do
+        if item:IsA("Tool") then item:Destroy() end
+    end
+    for _, item in ipairs(player.Character:GetChildren()) do
+        if item:IsA("Tool") then item:Destroy() end
+    end
+    -- Contoh 2: Kirim pesan chat palsu (FE compatible dengan RemoteEvent tertentu)
+    -- Membutuhkan replikasi RemoteEvent game yang tepat. Ini adalah template.
+    local ReplicatedStorage = game:GetService("ReplicatedStorage")
+    local ChatRemote = ReplicatedStorage:FindFirstChild("SayMessageRequest") or ReplicatedStorage:FindFirstChild("DefaultChatSystemChatEvents")
+    if ChatRemote then
+        -- Sesuaikan argumen berdasarkan struktur game
+        pcall(function() ChatRemote:FireServer("/e Sedang di-troll oleh " .. LocalPlayer.Name, "All") end)
+    end
+    Notify("Troll dijalankan pada " .. player.Name)
+end
+
+-- 3. SPECTATE PLAYER
+local function SpectatePlayer(player)
+    if Spectating and SelectedPlayer == player then
+        Spectating = false
+        SelectedPlayer = nil
+        Camera.CameraSubject = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+        Notify("Spectate: OFF")
+        return
+    end
+    if player and player.Character and player.Character:FindFirstChildOfClass("Humanoid") then
+        SelectedPlayer = player
+        Spectating = true
+        Camera.CameraSubject = player.Character.Humanoid
+        Notify("Spectating: " .. player.Name)
+    end
+end
+
+-- 4. FLICK PLAYER (Teleport/lempar player ke arah kursor)
+local function FlickPlayer(player)
+    if not player or not player.Character or not player.Character:FindFirstChild("HumanoidRootPart") then return end
+    local targetHRP = player.Character.HumanoidRootPart
+    local origin = LocalPlayer.Character.HumanoidRootPart.Position
+    local direction = (Mouse.Hit.p - origin).Unit
+    -- Teleport player ke arah kursor dengan magnitude tertentu
+    targetHRP.CFrame = CFrame.new(origin + direction * FlickMagnitude)
+    -- Alternatif: Gunakan BodyVelocity untuk "melempar"
+    -- local bv = Instance.new("BodyVelocity")
+    -- bv.MaxForce = Vector3.new(9e9,9e9,9e9)
+    -- bv.Velocity = direction * FlickMagnitude
+    -- bv.Parent = targetHRP
+    -- game.Debris:AddItem(bv, 0.1)
+    Notify(player.Name .. " di-flick.")
+end
+
+-- BIND KEY / UI (Sederhana, via command line atau hotkey executor)
+Notify("Script Loaded. Gunakan fungsi via executor console.")
+Notify("Contoh perintah: _G.Fly(), _G.Troll('NamaPlayer'), _G.Spectate('NamaPlayer'), _G.Flick('NamaPlayer')")
+
+-- Ekspos fungsi ke global environment
+_G.Fly = ToggleFly
+_G.Troll = function(playerName)
+    local player = Players:FindFirstChild(playerName)
+    TrollPlayer(player)
+end
+_G.Spectate = function(playerName)
+    local player = Players:FindFirstChild(playerName)
+    SpectatePlayer(player)
+end
+_G.Flick = function(playerName)
+    local player = Players:FindFirstChild(playerName)
+    FlickPlayer(player)
+end
+
+-- Auto-patch jika karakter respawn
+LocalPlayer.CharacterAdded:Connect(function(char)
+    wait(1)
+    if BodyVelocity then BodyVelocity:Destroy() end
+    BodyVelocity = Instance.new("BodyVelocity")
+    BodyVelocity.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+    BodyVelocity.Velocity = Vector3.new(0,0,0)
+    BodyVelocity.Parent = char:WaitForChild("HumanoidRootPart", 5)
+    if Flying then
+        Flying = false
+        ToggleFly() -- Nyalakan kembali fly
+    end
+end)
+
+-- Peringatan teknis: Script ini mungkin memerlukan penyesuaian untuk game tertentu, terutama bagian Troll yang bergantung pada struktur RemoteEvent.
